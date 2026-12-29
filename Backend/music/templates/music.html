@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>TG Music</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:{{ 'dark' if theme.is_dark else 'light' }};{% for k, v in theme.colors.items() %}--{{ k }}:{{ v }};{% endfor %}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--background);color:var(--text);font:15px/1.5 'Space Grotesk',system-ui,sans-serif}
+nav{position:fixed;left:0;top:0;bottom:0;width:120px;background:var(--card);border-right:1px solid var(--border);display:flex;flex-direction:column;gap:4px;padding:16px 8px}
+nav a{color:var(--text_secondary);text-decoration:none;padding:9px 10px;border-radius:10px}
+nav a.on{background:var(--card_high);color:var(--primary)}
+nav a:last-child{margin-top:auto}
+main{margin-left:120px;padding:20px;max-width:1000px}
+h1{margin:0 0 8px;font-size:22px}
+h2{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--text_secondary);margin:22px 0 8px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:16px;overflow-x:auto}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.grid b{display:block;font-size:26px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
+input,select{flex:1;min-width:160px;background:var(--card_high);border:1px solid var(--border);border-radius:10px;padding:9px 12px;color:var(--text);font:inherit}
+button{border:1px solid var(--border);border-radius:10px;padding:8px 13px;background:var(--card_high);color:var(--text);font:inherit;cursor:pointer}
+button.primary{background:var(--primary);color:var(--on_primary);border-color:transparent}
+button.danger{color:var(--danger)}
+table{width:100%;border-collapse:collapse}
+td,th{text-align:left;padding:8px;border-bottom:1px solid var(--border)}
+label{display:block;font-size:13px;color:var(--text_secondary);margin-top:8px}
+label input{width:100%;color:var(--text)}
+#msg{color:var(--danger);min-height:1.5em}
+[hidden]{display:none}
+@media(max-width:700px){
+nav{top:auto;right:0;width:auto;flex-direction:row;justify-content:space-around;border-right:0;border-top:1px solid var(--border);padding:6px 4px calc(6px + env(safe-area-inset-bottom));z-index:2}
+nav a{font-size:12px;padding:8px 6px}
+nav a:last-child{margin-top:0}
+main{margin-left:0;padding:14px 12px 90px}
+thead{display:none}
+tr{display:block;border-bottom:1px solid var(--border);padding:8px 0}
+td{display:inline-block;border:0;padding:2px 6px}
+}
+</style>
+</head>
+<body>
+<nav>
+  <a href="#home">Home</a><a href="#library">Library</a><a href="#channels">Channels</a><a href="#connect">Connect</a><a href="#settings">Settings</a><a href="/">Stremio</a>
+</nav>
+<main>
+<div id="msg" role="status"></div>
+
+<div data-page="home">
+  <h1>Overview</h1>
+  <div class="grid" id="counts"></div>
+  <h2>Recently added</h2>
+  <div class="card"><table><tbody id="recent"></tbody></table></div>
+</div>
+
+<div data-page="library" hidden>
+  <h1>Library</h1>
+  <div class="row"><input id="q" placeholder="Search title, artist or album"><select id="status"><option value="">All visible</option><option value="needs_review">Missing tags</option><option value="hidden">Hidden</option></select></div>
+  <div class="card" id="editor" hidden></div>
+  <div class="card"><table><thead><tr><th>Title</th><th>Artist</th><th>Album</th><th>Quality</th><th></th></tr></thead><tbody id="tracks"></tbody></table></div>
+  <div class="row"><button id="prev">Previous</button><span id="pageinfo"></span><button id="next">Next</button></div>
+</div>
+
+<div data-page="channels" hidden>
+  <h1>Music channels</h1>
+  <div class="card">
+    <div id="channels"></div>
+    <div class="row"><input id="chat" placeholder="Channel ID, e.g. -1001234567890"><button class="primary" id="add">Add channel</button></div>
+    <p id="userbot"></p>
+  </div>
+</div>
+
+<div data-page="connect" hidden>
+  <h1>Connect</h1>
+  <h2>BitChord addon</h2>
+  <div class="card">
+    <div class="row"><input id="url" type="password" readonly placeholder="No key yet"><button data-show="url">Show</button><button data-copy="url">Copy</button></div>
+    <div class="row"><button class="primary" id="gen">Generate new key</button><button class="danger" id="revoke">Revoke</button></div>
+  </div>
+  <h2>Navidrome / Subsonic</h2>
+  <div class="card">
+    <label>Server URL<input id="sub" readonly></label><label>Username<input id="user" readonly></label>
+    <div class="row"><input id="pass" type="password" readonly placeholder="No password yet"><button data-show="pass">Show</button><button data-copy="pass">Copy</button></div>
+    <div class="row"><button class="primary" id="genpass">Generate new password</button><button class="danger" id="droppass">Revoke</button></div>
+  </div>
+</div>
+
+<div data-page="settings" hidden>
+  <h1>Settings</h1>
+  <div class="card">
+    <div class="row"><button id="enabled"></button><span>Turns the addon, Subsonic access and indexing on or off.</span></div>
+    <div class="row"><button id="auto"></button><span>Index new uploads as they arrive.</span></div>
+  </div>
+</div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let state = {channels: [], counts: {}}, page = 0;
+
+async function request(method, path, body) {
+  $('msg').textContent = '';
+  try {
+    const res = await fetch('/music/api/' + path, {method, headers: {'Content-Type': 'application/json'}, body: body && JSON.stringify(body)});
+    //----- TGStremio answers an expired session with a redirect to the login page
+    if (res.status === 401 || res.redirected) { location.href = '/login'; return null; }
+    const data = await res.json();
+    if (!res.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Request failed');
+    return data;
+  } catch (e) { $('msg').textContent = e.message; return null; }
+}
+async function act(method, path, body) {
+  const data = await request(method, path, body);
+  if (data) render(state = data);
+  return !!data;
+}
+
+function el(tag, text, cls) { const n = document.createElement(tag); n.textContent = text ?? ''; if (cls) n.className = cls; return n; }
+function button(text, fn, cls) { const b = el('button', text, cls); b.onclick = fn; return b; }
+//----- Destructive actions need a second click
+function confirmed(text, fn) {
+  let armed = false;
+  const b = button(text, () => { if (armed) { armed = false; b.textContent = text; fn(); } else { armed = true; b.textContent = 'Click again to confirm'; } }, 'danger');
+  return b;
+}
+const quality = t => t.bit_depth ? `${t.format} ${t.bit_depth}/${t.sample_rate / 1000}` : t.format;
+
+function render(s) {
+  const c = s.counts;
+  $('counts').replaceChildren(...[['Tracks', c.tracks], ['Albums', c.albums], ['Artists', c.artists], ['Missing tags', c.review]].map(([name, n]) => {
+    const d = el('div', name, 'card'); d.append(el('b', n)); return d;
+  }));
+  $('url').value = s.manifest_url; $('sub').value = s.subsonic_url; $('user').value = s.username; $('pass').value = s.app_password;
+  $('enabled').textContent = s.enabled ? 'Music is on' : 'Music is off';
+  $('auto').textContent = s.auto_index ? 'Auto index is on' : 'Auto index is off';
+  $('userbot').textContent = s.userbot ? '' : 'History scanning needs the Userbot. Add its session in TGStremio settings.';
+  $('channels').replaceChildren(...(s.channels.length ? s.channels.map(ch => {
+    const row = el('div', '', 'row'), base = `channels/${ch.id}`;
+    row.append(el('code', ch.id), el('span', `scan: ${ch.status}, ${ch.indexed} added ${ch.error || ''}`));
+    if (ch.status === 'running') row.append(button('Stop', () => act('POST', base + '/scan', {action: 'stop'})));
+    else row.append(button(ch.status === 'paused' || ch.status === 'error' ? 'Resume' : 'Scan history', () => act('POST', base + '/scan', {action: 'start'}), 'primary'));
+    row.append(confirmed('Remove channel and its tracks', () => act('DELETE', base)));
+    return row;
+  }) : [el('div', 'No channels yet.')]));
+}
+
+async function recent() {
+  const data = await request('GET', 'tracks');
+  if (!data) return;
+  $('recent').replaceChildren(...data.tracks.slice(0, 8).map(t => { const tr = el('tr'); [t.title, t.artist, quality(t)].forEach(v => tr.append(el('td', v))); return tr; }));
+}
+
+async function library() {
+  const data = await request('GET', `tracks?q=${encodeURIComponent($('q').value)}&status=${$('status').value}&page=${page}`);
+  if (!data) return;
+  $('pageinfo').textContent = `${data.total} tracks, page ${page + 1}`;
+  $('prev').disabled = page === 0; $('next').disabled = (page + 1) * data.size >= data.total;
+  $('tracks').replaceChildren(...data.tracks.map(t => {
+    const tr = el('tr');
+    [t.title, t.artist, t.album, quality(t)].forEach(v => tr.append(el('td', v)));
+    const td = el('td');
+    td.append(button('Edit', () => editor(t)), button(t.status === 'hidden' ? 'Restore' : 'Hide', async () => {
+      if (await request('PUT', `tracks/${t.id}/hidden`, {hidden: t.status !== 'hidden'})) library();
+    }));
+    tr.append(td); return tr;
+  }));
+}
+
+function editor(t) {
+  const box = $('editor'), inputs = {};
+  box.replaceChildren(el('b', 'Edit tags'));
+  for (const f of ['title', 'artist', 'album', 'album_artist', 'genre', 'year', 'track_no', 'disc_no', 'duration']) {
+    const label = el('label', f === 'duration' ? 'duration (seconds)' : f.replace('_', ' ')), input = el('input');
+    if (['year', 'track_no', 'disc_no', 'duration'].includes(f)) input.type = 'number';
+    input.value = t[f] ?? ''; inputs[f] = input; label.append(input); box.append(label);
+  }
+  const row = el('div', '', 'row');
+  row.append(button('Save', async () => {
+    const body = {};
+    //----- Only changed fields become manual overrides
+    for (const [f, input] of Object.entries(inputs)) {
+      if (input.value === String(t[f] ?? '')) continue;
+      body[f] = input.type === 'number' ? (input.value ? Number(input.value) : null) : input.value;
+    }
+    if (await request('PATCH', 'tracks/' + t.id, body)) { box.hidden = true; library(); act('GET', 'state'); }
+  }, 'primary'), button('Cancel', () => box.hidden = true));
+  box.append(row); box.hidden = false; box.scrollIntoView();
+}
+
+function show() {
+  const name = location.hash.slice(1) || 'home';
+  document.querySelectorAll('[data-page]').forEach(p => p.hidden = p.dataset.page !== name);
+  document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.hash === '#' + name));
+  if (name === 'library') library();
+  if (name === 'home') recent();
+}
+
+$('add').onclick = async () => { if (await act('POST', 'channels', {chat_id: $('chat').value})) $('chat').value = ''; };
+$('enabled').onclick = () => act('PUT', 'settings', {enabled: !state.enabled});
+$('auto').onclick = () => act('PUT', 'settings', {auto_index: !state.auto_index});
+for (const [id, method, path] of [['gen', 'POST', 'key'], ['revoke', 'DELETE', 'key'], ['genpass', 'POST', 'password'], ['droppass', 'DELETE', 'password']]) {
+  const old = $(id), b = confirmed(old.textContent, () => act(method, path));
+  b.className = old.className; old.replaceWith(b); b.id = id;
+}
+document.querySelectorAll('[data-show]').forEach(b => b.onclick = () => { const i = $(b.dataset.show); i.type = i.type === 'password' ? 'text' : 'password'; b.textContent = i.type === 'password' ? 'Show' : 'Hide'; });
+document.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => navigator.clipboard.writeText($(b.dataset.copy).value).catch(() => $('msg').textContent = 'Copy failed. Press Show and copy by hand.'));
+$('q').oninput = () => { page = 0; clearTimeout(window.timer); window.timer = setTimeout(library, 300); };
+$('status').onchange = () => { page = 0; library(); };
+$('prev').onclick = () => { page--; library(); };
+$('next').onclick = () => { page++; library(); };
+window.onhashchange = show;
+act('GET', 'state').then(show);
+setInterval(() => { if (state.channels.some(c => c.status === 'running')) act('GET', 'state'); }, 4000);
+</script>
+</body>
+</html>

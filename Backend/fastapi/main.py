@@ -11,6 +11,7 @@ from fastapi.templating import Jinja2Templates
 
 from Backend import __version__
 from Backend.fastapi.themes import get_theme, theme_key
+from Backend.music import init_music, router as music_router, subsonic_router
 from Backend.fastapi.routes.api_routes import (
     add_custom_catalog_item_api,
     add_subscription_plan_api,
@@ -190,6 +191,7 @@ except Exception:
 @app.on_event("startup")
 async def _startup():
     asyncio.create_task(decay_client_failures())
+    await init_music()
     from Backend.helper.version_check import version_check_loop
     asyncio.create_task(version_check_loop())
 
@@ -200,6 +202,8 @@ app.include_router(cf_router)
 app.include_router(stremio_router)
 app.include_router(webdav_router)
 app.include_router(library_router)
+app.include_router(music_router)
+app.include_router(subsonic_router)
 
 
 #----- Public routes (no authentication)
